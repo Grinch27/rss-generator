@@ -1,4 +1,4 @@
-# R3 local staging only; never deploy. No private data or credential reads.
+# R5.2 allowlisted static staging; never deploy. Access must be separately proven.
 # Unknown: platform upload/version behavior, production config/authorization.
 # Risks: accidental private file exposure; explicit allowlist and validated paths.
 import argparse
@@ -54,7 +54,7 @@ def stage(reader,data,dist,*,require_vendor=False):
     shutil.copyfile(data/'index.json',out/'index.json')
     for src,path in files:
         target=out/path;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,target)
-    (dist/'_headers').write_text('/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Cache-Control: public, max-age=0, must-revalidate\n/reader/feeds/rss/*\n  Content-Type: application/rss+xml; charset=utf-8\n/reader/feeds/atom/*\n  Content-Type: application/atom+xml; charset=utf-8\n')
+    (dist/'_headers').write_text('/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Cache-Control: private, no-store\n/reader/feeds/rss/*\n  Content-Type: application/rss+xml; charset=utf-8\n/reader/feeds/atom/*\n  Content-Type: application/atom+xml; charset=utf-8\n')
     return index['snapshot_id']
 
 

@@ -1,4 +1,4 @@
-# R4.1 initialization candidate. Job is hard-disabled; do not remove false or enable schedule without separate authorization.
+# R5.2 Public Generator candidate. Job is hard-disabled; do not remove false or enable schedule without separate authorization.
 # Required: new repos, fixed Reader commit, exact vendor, generated lockfile, approved published data.
 name: RSS
 on:
@@ -40,13 +40,6 @@ jobs:
       - name: Prepare pinned Wrangler
         working-directory: worker
         run: npm ci
-      - uses: actions/checkout@main
-        with:
-          repository: Grinch27/rss-data
-          ref: main
-          path: data-source
-          token: ${{ secrets.RSS_DATA_TOKEN }}
-          fetch-depth: 0
       - name: Start RSSHub only for refresh
         if: ${{ env.MODE == 'refresh' }}
         env:
@@ -59,13 +52,20 @@ jobs:
             sleep 2
           done
           exit 1
+      - uses: actions/checkout@main
+        with:
+          repository: Grinch27/rss-data
+          ref: main
+          path: data-source
+          token: ${{ secrets.WRITEONLY }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Refresh or publish
         env:
+          RSS_DATA_TOKEN: ${{ secrets.WRITEONLY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.RSS_CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.RSS_CF_ACCOUNT_ID }}
         run: |
-          git -C data-source config user.name 'rss-generator'
-          git -C data-source config user.email 'rss-generator@users.noreply.github.com'
           python3 ci.py "$MODE" --reader reader-source --data data-source --apply
       - name: Stop RSSHub
         if: ${{ always() && env.MODE == 'refresh' }}

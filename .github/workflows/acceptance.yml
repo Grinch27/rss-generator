@@ -1,4 +1,4 @@
-# R4.2-C: one initial push acceptance, plus explicit manual invocation; no deployment or Private Data.
+# R5.3 synthetic acceptance only; no Private Data or deployment.
 # Unknown: real runner/browser/runtime compatibility; enable only with explicit approval.
 name: RSS acceptance
 on:
@@ -16,8 +16,7 @@ permissions:
   contents: read
 jobs:
   native:
-    # The automatic Job is restricted to the first push from the approved baseline.
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '5fa46b67bf46bbc9b48e3fcaf0b93233b0b57009')) }}
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '44b94c31d726149e31246a3be2c14fc5b279bdfb')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -34,6 +33,9 @@ jobs:
           ref: d869a6e40cb2ec5b99cd2847d853e48be583d3ac
           path: reader-source
           persist-credentials: false
+      - uses: actions/setup-node@main
+        with:
+          node-version: 24
       - name: Install pinned dependencies
         run: |
           node --version
