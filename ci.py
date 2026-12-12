@@ -63,9 +63,13 @@ def check_self_links(dist, origin):
             raise ValueError('SELF_LINK_REQUIRES_REFRESH_OR_AUTHORIZED_MIGRATION')
 
 
-def git_persist(data, paths, protected=(), *, run=subprocess.run):
+def git_persist(data, paths, protected=(), *, branch='main', run=subprocess.run):
     """Future isolated checkout only. Never stage subscription or personal files."""
+    if branch not in ('main', 'r6a-acceptance'):
+        raise ValueError('UNAUTHORIZED_DATA_BRANCH')
     allowed = set(paths)
+    if branch == 'r6a-acceptance' and not allowed <= REFRESH_PATHS:
+        raise ValueError('UNAUTHORIZED_ACCEPTANCE_PATH')
     if not allowed or not (allowed <= REFRESH_PATHS or allowed == {PUBLICATION_PATH}):
         raise ValueError('UNAUTHORIZED_DATA_PATH')
     if set(protected) - {'subscriptions.json'}:
@@ -83,13 +87,13 @@ def git_persist(data, paths, protected=(), *, run=subprocess.run):
             env.update(GIT_AUTHOR_NAME='rss-generator', GIT_AUTHOR_EMAIL='rss-generator@users.noreply.github.com',
                        GIT_COMMITTER_NAME='rss-generator', GIT_COMMITTER_EMAIL='rss-generator@users.noreply.github.com')
         return run(['git', '-C', str(data), *args], check=check, capture_output=True, text=True, env=env)
-    if git('branch', '--show-current').stdout.strip() != 'main':
-        raise ValueError('DATA_MAIN_REQUIRED')
+    if git('branch', '--show-current').stdout.strip() != branch:
+        raise ValueError('DATA_BRANCH_REQUIRED')
     if git('diff', '--cached', '--name-only').stdout.strip():
         raise ValueError('UNEXPECTED_STAGED_CHANGES')
     base = git('rev-parse', 'HEAD').stdout.strip()
-    git('fetch', 'origin', 'main')
-    remote = git('rev-parse', 'origin/main').stdout.strip()
+    git('fetch', 'origin', branch)
+    remote = git('rev-parse', 'origin/'+branch).stdout.strip()
     if git('merge-base', '--is-ancestor', base, remote, check=False).returncode != 0:
         raise ValueError('DATA_HISTORY_DIVERGED')
     if git('diff', '--quiet', base, remote, '--', *sorted(allowed | set(protected)), check=False).returncode != 0:
@@ -110,7 +114,7 @@ def git_persist(data, paths, protected=(), *, run=subprocess.run):
                 git('rebase', '--abort', check=False)
                 raise
         # No force, no reset. A concurrent push failure stops; next run uses latest data.
-        git('push', 'origin', 'HEAD:main')
+        git('push', 'origin', 'HEAD:refs/heads/'+branch)
     elif remote != base:
         git('merge', '--ff-only', remote)
     return bool(staged)

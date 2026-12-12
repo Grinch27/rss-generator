@@ -1,4 +1,4 @@
-# R5.3 synthetic acceptance only; no Private Data or deployment.
+# R6-A: one synthetic private-branch experiment; manual native acceptance stays credential-free.
 # Unknown: real runner/browser/runtime compatibility; enable only with explicit approval.
 name: RSS acceptance
 on:
@@ -17,7 +17,7 @@ permissions:
 jobs:
   runner-image:
     name: ubuntu-latest - runner-image
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'be7000f3af265d234f2a26809f18a81af7f5fd2a')) }}
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6')) }}
     runs-on: ubuntu-latest
     outputs:
       RUNNER_IMAGE: ${{ steps.resolve-runner-image.outputs.RUNNER_IMAGE }}
@@ -27,6 +27,7 @@ jobs:
         uses: Grinch27/github-actions/.github/actions/resolve-runner-image@main
 
   native:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: runner-image
     runs-on: ${{ needs.runner-image.outputs.RUNNER_IMAGE }}
     timeout-minutes: 20
@@ -60,3 +61,18 @@ jobs:
         env:
           CLOUDFLARE_CF_FETCH_ENABLED: 'false'
         run: node tests/workerd-test.mjs
+
+  cross-repo:
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6' }}
+    needs: runner-image
+    runs-on: ${{ needs.runner-image.outputs.RUNNER_IMAGE }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - name: Synthetic Private Data round trip
+        env:
+          RSS_DATA_TOKEN: ${{ secrets.WRITEONLY }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 tests/cross_repo.py
