@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   native:
-    if: ${{ false && github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
