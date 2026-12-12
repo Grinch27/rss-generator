@@ -15,9 +15,20 @@ on:
 permissions:
   contents: read
 jobs:
+  runner-image:
+    name: ubuntu-latest - runner-image
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'be7000f3af265d234f2a26809f18a81af7f5fd2a')) }}
+    runs-on: ubuntu-latest
+    outputs:
+      RUNNER_IMAGE: ${{ steps.resolve-runner-image.outputs.RUNNER_IMAGE }}
+    steps:
+      - name: Resolve runner-image
+        id: resolve-runner-image
+        uses: Grinch27/github-actions/.github/actions/resolve-runner-image@main
+
   native:
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '862888e84b83aae4c48c874a65579effc1974e78')) }}
-    runs-on: ubuntu-24.04
+    needs: runner-image
+    runs-on: ${{ needs.runner-image.outputs.RUNNER_IMAGE }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@main
@@ -41,7 +52,7 @@ jobs:
           node --version
           npm --prefix worker ci
           python3 -m venv .venv
-          .venv/bin/python -m pip install playwright==1.57.0
+          .venv/bin/python -m pip install playwright==1.61.0
           .venv/bin/python -m playwright install --with-deps chromium
       - name: Native browser and HTML
         run: .venv/bin/python tests/native_browser.py --reader reader-source
