@@ -16,8 +16,8 @@ permissions:
   contents: read
 jobs:
   native:
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '44b94c31d726149e31246a3be2c14fc5b279bdfb')) }}
-    runs-on: ubuntu-latest
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '862888e84b83aae4c48c874a65579effc1974e78')) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@main
