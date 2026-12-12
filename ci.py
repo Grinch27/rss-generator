@@ -33,7 +33,7 @@ def validate_origin(value):
 
 
 def parse_receipt(output, exit_code, worker, origin):
-    """Use documented Wrangler NDJSON deploy records, never terminal text."""
+    """Parse Wrangler NDJSON. None requires a deployment without targets."""
     if exit_code != 0:
         raise ValueError('DEPLOY_UNCONFIRMED')
     records = [json.loads(line) for line in output.splitlines() if line.strip()]
@@ -45,7 +45,8 @@ def parse_receipt(output, exit_code, worker, origin):
             or event.get('worker_name_overridden') is True
             or not isinstance(event.get('version_id'), str) or not event['version_id']
             or not isinstance(event.get('targets'), list)
-            or not any(isinstance(t, str) and t.rstrip('/') == origin for t in event['targets'])):
+            or (event['targets'] != [] if origin is None else
+                not any(isinstance(t, str) and t.rstrip('/') == origin for t in event['targets']))):
         raise ValueError('DEPLOY_TARGET_OR_VERSION_UNCONFIRMED')
     return {'confirmed': True, 'transport': 'wrangler', 'version_id': event['version_id']}
 
