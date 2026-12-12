@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+dist/
+reader-source/
+data-source/
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
+playwright-report/
+test-results/

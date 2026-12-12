@@ -1,0 +1,72 @@
+# R4.1 initialization candidate. Job is hard-disabled; do not remove false or enable schedule without separate authorization.
+# Required: new repos, fixed Reader commit, exact vendor, generated lockfile, approved published data.
+name: RSS
+on:
+  # Schedule intentionally disabled until separate production authorization.
+  # schedule:
+  #   - cron: '0 4,10,16,22 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Refresh RSS or publish saved content
+        type: choice
+        options: [refresh, publish]
+        default: refresh
+permissions:
+  contents: read
+concurrency:
+  group: rss-production
+  cancel-in-progress: false
+jobs:
+  rss:
+    if: ${{ false && github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && vars.RSS_VNEXT_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RSS_VNEXT_ENABLED: ${{ vars.RSS_VNEXT_ENABLED }}
+      RSS_READER_REVISION: ${{ vars.RSS_READER_REVISION }}
+      RSS_PUBLIC_ORIGIN: ${{ vars.RSS_PUBLIC_ORIGIN }}
+      MODE: ${{ inputs.mode || 'refresh' }}
+    steps:
+      - uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@main
+        with:
+          repository: Grinch27/rss-reader
+          ref: ${{ vars.RSS_READER_REVISION }}
+          path: reader-source
+          persist-credentials: false
+      - name: Prepare pinned Wrangler
+        working-directory: worker
+        run: npm ci
+      - uses: actions/checkout@main
+        with:
+          repository: Grinch27/rss-data
+          ref: main
+          path: data-source
+          token: ${{ secrets.RSS_DATA_TOKEN }}
+          fetch-depth: 0
+      - name: Start RSSHub only for refresh
+        if: ${{ env.MODE == 'refresh' }}
+        env:
+          RSSHUB_IMAGE: ${{ vars.RSSHUB_IMAGE }}
+        run: |
+          [[ "$RSSHUB_IMAGE" == diygod/rsshub:* || "$RSSHUB_IMAGE" == diygod/rsshub@sha256:* ]]
+          docker run -d --name rss-generator-hub -p 127.0.0.1:1200:1200 "$RSSHUB_IMAGE"
+          for attempt in {1..30}; do
+            if curl --silent --fail --max-time 2 http://127.0.0.1:1200/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Refresh or publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.RSS_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.RSS_CF_ACCOUNT_ID }}
+        run: |
+          git -C data-source config user.name 'rss-generator'
+          git -C data-source config user.email 'rss-generator@users.noreply.github.com'
+          python3 ci.py "$MODE" --reader reader-source --data data-source --apply
+      - name: Stop RSSHub
+        if: ${{ always() && env.MODE == 'refresh' }}
+        run: docker rm -f rss-generator-hub || true

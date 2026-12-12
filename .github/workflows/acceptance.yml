@@ -1,0 +1,44 @@
+# R4.1 manual-only candidate; never deploys or checks out Private Data.
+# Unknown: real runner/browser/runtime compatibility; enable only with explicit approval.
+name: RSS acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      reader_revision:
+        description: Approved full Public Reader commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native:
+    if: ${{ false && github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - name: Validate Reader revision
+        env:
+          READER_REVISION: ${{ inputs.reader_revision }}
+        run: '[[ "$READER_REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@main
+        with:
+          repository: Grinch27/rss-reader
+          ref: ${{ inputs.reader_revision }}
+          path: reader-source
+          persist-credentials: false
+      - name: Install pinned dependencies
+        run: |
+          node --version
+          npm --prefix worker ci
+          python3 -m venv .venv
+          .venv/bin/python -m pip install playwright==1.57.0
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Native browser and HTML
+        run: .venv/bin/python tests/native_browser.py --reader reader-source
+      - name: Native Workerd Assets
+        env:
+          CLOUDFLARE_CF_FETCH_ENABLED: 'false'
+        run: node tests/workerd-test.mjs
