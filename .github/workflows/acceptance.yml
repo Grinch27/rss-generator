@@ -112,7 +112,7 @@ jobs:
           persist-credentials: false
       - name: Deploy only the sealed synthetic dataset with endpoints disabled
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.RSS_CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.RSS_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_GH_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           PYTHONPATH: ${{ github.workspace }}
         run: python3 tests/synthetic_deploy.py --reader reader-source --data data-source --deploy

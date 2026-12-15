@@ -75,8 +75,8 @@ jobs:
       - name: Refresh or publish
         env:
           RSS_DATA_TOKEN: ${{ secrets.WRITEONLY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.RSS_CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.RSS_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_GH_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
         run: |
           python3 ci.py "$MODE" --reader reader-source --data data-source --apply
       - name: Stop RSSHub
