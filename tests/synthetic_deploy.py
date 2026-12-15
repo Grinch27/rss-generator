@@ -1,4 +1,4 @@
-# R6-B1 local candidate. No deploy until separately authorized in acceptance.yml.
+# R6-B2-F2: authorized manual deployment or one push from the fixed base.
 # Unknown: live Cloudflare permissions, upload/receipt and endpoint behavior.
 # Risks: same-name Worker overwrite, accidental private content, incomplete deployment.
 # Follow-up: confirm provider receipt and endpoint settings, then test Access separately.
@@ -129,9 +129,14 @@ def main():
     parser.add_argument('--data', type=Path, required=True)
     parser.add_argument('--deploy', action='store_true')
     args = parser.parse_args()
+    event = os.environ.get('GITHUB_EVENT_NAME')
+    approved_event = event == 'workflow_dispatch'
+    if event == 'push':
+        payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+        approved_event = payload.get('before') == 'e998ecd4d006e7805c913ad2628bbcab468d2330'
     require(args.deploy and os.environ.get('GITHUB_REPOSITORY') == 'Grinch27/rss-generator'
             and os.environ.get('GITHUB_REF') == 'refs/heads/main'
-            and os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch',
+            and approved_event,
             'SYNTHETIC_DEPLOYMENT_APPROVAL_REQUIRED')
     account = os.environ.get('CLOUDFLARE_ACCOUNT_ID', '')
     token = os.environ.get('CLOUDFLARE_API_TOKEN', '')

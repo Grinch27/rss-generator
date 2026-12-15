@@ -1,4 +1,4 @@
-# R6-B1: local candidate; synthetic deployment remains hard-disabled.
+# R6-B2-F2: one approved push plus manual synthetic deployment; production stays disabled.
 # Unknown: real runner/browser/runtime compatibility; enable only with explicit approval.
 name: RSS acceptance
 on:
@@ -22,7 +22,7 @@ permissions:
 jobs:
   runner-image:
     name: ubuntu-latest - runner-image
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6')) }}
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6' || github.event.before == 'e998ecd4d006e7805c913ad2628bbcab468d2330'))) }}
     runs-on: ubuntu-latest
     outputs:
       RUNNER_IMAGE: ${{ steps.resolve-runner-image.outputs.RUNNER_IMAGE }}
@@ -83,8 +83,8 @@ jobs:
         run: python3 tests/cross_repo.py
 
   synthetic-deploy:
-    # Remove false only after separate R6-B2 authorization; no production deployment.
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.acceptance_mode == 'synthetic-deploy' }}
+    # Only the approved push or explicit manual synthetic deployment.
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.acceptance_mode == 'synthetic-deploy') || (github.event_name == 'push' && github.event.before == 'e998ecd4d006e7805c913ad2628bbcab468d2330')) }}
     needs: runner-image
     runs-on: ${{ needs.runner-image.outputs.RUNNER_IMAGE }}
     timeout-minutes: 10
