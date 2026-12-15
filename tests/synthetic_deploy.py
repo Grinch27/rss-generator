@@ -133,7 +133,7 @@ def main():
     approved_event = event == 'workflow_dispatch'
     if event == 'push':
         payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
-        approved_event = payload.get('before') == 'e998ecd4d006e7805c913ad2628bbcab468d2330'
+        approved_event = payload.get('before') == '307028f656567a93b1afc777253d9be5a34aa4a4'
     require(args.deploy and os.environ.get('GITHUB_REPOSITORY') == 'Grinch27/rss-generator'
             and os.environ.get('GITHUB_REF') == 'refs/heads/main'
             and approved_event,
