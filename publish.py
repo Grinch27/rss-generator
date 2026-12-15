@@ -1,13 +1,16 @@
-# R5.2 allowlisted static staging; never deploy. Access must be separately proven.
-# Unknown: platform upload/version behavior, production config/authorization.
+# R6-D2 local candidate: fixed public UUID path; not authentication; never deploy.
+# Unknown: live Cloudflare route behavior, vendor/runtime acceptance, public-data approval.
 # Risks: accidental private file exposure; explicit allowlist and validated paths.
 import argparse
 import json
 from pathlib import Path
 import re
 import shutil
-from generate import parse_feed
+from urllib.parse import urlsplit
 
+from generate import ATOM, parse_feed, snapshot_id, write_json
+
+READER_PATH = 'rss-reader/6b11223d-f1e4-83e9-9a99-4c3b6cb55c95'
 APP_FILES=('index.html','reader.css','reader.js','reader-data.js','reader-store.js')
 VENDOR_FILES=('vendor/purify.min.js','vendor/DOMPurify-LICENSE.txt')
 
@@ -17,7 +20,36 @@ def regular(path):
     return path
 
 
-def stage(reader,data,dist,*,require_vendor=False):
+def distribution_feed(body, path, origin):
+    """Replace exactly the original normalized self-link; preserve other bytes."""
+    output = Path(path).parent.name
+    root = parse_feed(body, output)
+    parent = root if output == 'atom' else root.find('channel')
+    links = [n.get('href') for n in parent.findall(ATOM+'link') if n.get('rel') == 'self']
+    allowed = ('https://example.invalid/reader/'+path, origin+'/reader/'+path)
+    if len(links) != 1 or links[0] not in allowed:
+        raise ValueError('UNEXPECTED_SOURCE_SELF_LINK')
+    before = f'href="{links[0]}"'.encode()
+    if body.count(before) != 1:
+        raise ValueError('AMBIGUOUS_SELF_LINK')
+    after = f'href="{origin}/{READER_PATH}/{path}"'.encode()
+    result = body.replace(before, after, 1)
+    parse_feed(result, output)
+    return result
+
+
+def stage(reader,data,dist,*,require_vendor=False,public_origin=None):
+    # The legacy local fixture path is retained only when no public origin is supplied.
+    reader_path = 'reader'
+    if public_origin is not None:
+        u = urlsplit(public_origin)
+        if (u.scheme != 'https' or not u.hostname or u.username is not None
+                or u.password is not None or u.path not in ('', '/') or u.query or u.fragment
+                or not u.hostname.startswith('rss-gateway.') or not u.hostname.endswith('.workers.dev')
+                or u.netloc != u.hostname):
+            raise ValueError('INVALID_DISTRIBUTION_ORIGIN')
+        public_origin = public_origin.rstrip('/')
+        reader_path = READER_PATH
     if dist.exists(): raise ValueError('OUTPUT_MUST_BE_NEW')
     for origin in (reader,data):
         if origin.resolve() in dist.resolve().parents or dist.resolve() in origin.resolve().parents:
@@ -45,16 +77,31 @@ def stage(reader,data,dist,*,require_vendor=False):
         src = regular(reader/name)
         if not src.resolve().is_relative_to(reader.resolve()):
             raise ValueError('INVALID_APP_PATH')
-    out=dist/'reader';out.mkdir(parents=True)
+    bodies = None
+    if public_origin is not None:
+        source_bodies = {path: src.read_bytes() for src,path in files}
+        if snapshot_id(index['feeds'], source_bodies) != index.get('snapshot_id'):
+            raise ValueError('SOURCE_SNAPSHOT_MISMATCH')
+        bodies = {path: distribution_feed(body, path, public_origin)
+                  for path,body in source_bodies.items()}
+        index['snapshot_id'] = snapshot_id(index['feeds'], bodies)
+    out=dist/reader_path;out.mkdir(parents=True)
     for name in app_files:
         target = out/name
         target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(reader/name,target)
     # Missing vendor is permitted only for local text-only experiments.
-    shutil.copyfile(data/'index.json',out/'index.json')
+    if bodies is None:
+        shutil.copyfile(data/'index.json',out/'index.json')
+    else:
+        write_json(out/'index.json', index)
     for src,path in files:
-        target=out/path;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,target)
-    (dist/'_headers').write_text('/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Cache-Control: private, no-store\n/reader/feeds/rss/*\n  Content-Type: application/rss+xml; charset=utf-8\n/reader/feeds/atom/*\n  Content-Type: application/atom+xml; charset=utf-8\n')
+        target=out/path;target.parent.mkdir(parents=True,exist_ok=True)
+        if bodies is None:
+            shutil.copyfile(src,target)
+        else:
+            target.write_bytes(bodies[path])
+    (dist/'_headers').write_text(f'/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Cache-Control: private, no-store\n  Referrer-Policy: no-referrer\n/{reader_path}/feeds/rss/*\n  Content-Type: application/rss+xml; charset=utf-8\n/{reader_path}/feeds/atom/*\n  Content-Type: application/atom+xml; charset=utf-8\n')
     return index['snapshot_id']
 
 

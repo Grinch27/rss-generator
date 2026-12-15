@@ -22,7 +22,7 @@ permissions:
 jobs:
   runner-image:
     name: ubuntu-latest - runner-image
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6' || github.event.before == '307028f656567a93b1afc777253d9be5a34aa4a4' || github.event.before == '69b740cff0f3064a91debcc6fd5cf7ad23ef936d'))) }}
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6' || github.event.before == '307028f656567a93b1afc777253d9be5a34aa4a4' || github.event.before == '69b740cff0f3064a91debcc6fd5cf7ad23ef936d' || github.event.before == '625ada4768e319b5e9b6a3bcfdb0dfbc3aa44cda'))) }}
     runs-on: ubuntu-latest
     outputs:
       RUNNER_IMAGE: ${{ steps.resolve-runner-image.outputs.RUNNER_IMAGE }}
@@ -203,3 +203,38 @@ jobs:
           print(json.dumps({'r6c3': 'PASS', 'passed': passed, 'expected': 2 * len(paths)}),
                 flush=True)
           PY
+
+  synthetic-migrate:
+    # R6-D3-A local candidate: execute only after explicit approval and approved push.
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '625ada4768e319b5e9b6a3bcfdb0dfbc3aa44cda' }}
+    needs: runner-image
+    runs-on: ${{ needs.runner-image.outputs.RUNNER_IMAGE }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@main
+        with:
+          node-version: 24
+      - name: Install pinned Wrangler
+        run: npm --prefix worker ci
+      - uses: actions/checkout@main
+        with:
+          repository: Grinch27/rss-reader
+          ref: d869a6e40cb2ec5b99cd2847d853e48be583d3ac
+          path: reader-source
+          persist-credentials: false
+      - uses: actions/checkout@main
+        with:
+          repository: Grinch27/rss-data
+          ref: 4cf0783864a53fd9f98aa93a29009b0376eed50e
+          path: data-source
+          token: ${{ secrets.WRITEONLY }}
+          persist-credentials: false
+      - name: Migrate only the sealed synthetic dataset on the fixed Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_GH_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 tests/synthetic_deploy.py --reader reader-source --data data-source --migrate

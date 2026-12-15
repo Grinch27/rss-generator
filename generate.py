@@ -110,6 +110,14 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
 
 
+def snapshot_id(entries, bodies):
+    """Identity of feed descriptors and exact feed bytes, independent of clocks."""
+    digest=hashlib.sha256(json.dumps(entries,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode())
+    for path,body in sorted(bodies.items()):
+        digest.update(path.encode()+b'\0'+hashlib.sha256(body).digest())
+    return digest.hexdigest()
+
+
 def refresh(data, fetcher, *, public_origin="https://example.invalid"):
     origin = urlsplit(public_origin)
     if (origin.scheme != "https" or not origin.hostname or origin.username is not None
@@ -155,10 +163,7 @@ def refresh(data, fetcher, *, public_origin="https://example.invalid"):
     write_json(data/'state/refresh.json',{'attempted_at':now(),'feeds':results})
     if blocked or (active and not bodies):
         return {'publishable':False,'changed':False,'results':results}
-    digest=hashlib.sha256(json.dumps(entries,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode())
-    for path,body in sorted(bodies.items()):
-        digest.update(path.encode()+b'\0'+hashlib.sha256(body).digest())
-    identity=digest.hexdigest()
+    identity=snapshot_id(entries,bodies)
     changed=identity!=old.get('snapshot_id')
     if changed:
         for path,body in bodies.items():

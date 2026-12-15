@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 from generate import local_fetch, parse_feed, ATOM, refresh, now, read_json
-from publish import stage
+from publish import READER_PATH, stage
 
 ROOT = Path(__file__).resolve().parent
 WORKER = 'rss-gateway'
@@ -51,16 +51,16 @@ def parse_receipt(output, exit_code, worker, origin):
     return {'confirmed': True, 'transport': 'wrangler', 'version_id': event['version_id']}
 
 
-def check_self_links(dist, origin):
-    index = json.loads((dist/'reader/index.json').read_text(encoding='utf-8'))
+def check_self_links(dist, origin, *, reader_path='reader'):
+    index = json.loads((dist/reader_path/'index.json').read_text(encoding='utf-8'))
     for feed in index['feeds']:
         if feed['path'] is None:
             continue
         path = feed['path']
-        root = parse_feed((dist/'reader'/path).read_bytes(), Path(path).parent.name)
+        root = parse_feed((dist/reader_path/path).read_bytes(), Path(path).parent.name)
         parent = root if Path(path).parent.name == 'atom' else root.find('channel')
         urls = [n.get('href') for n in parent.findall(ATOM+'link') if n.get('rel') == 'self']
-        if urls != [origin+'/reader/'+path]:
+        if urls != [origin+'/'+reader_path+'/'+path]:
             raise ValueError('SELF_LINK_REQUIRES_REFRESH_OR_AUTHORIZED_MIGRATION')
 
 
@@ -126,7 +126,7 @@ def publish_wrangler(dist, identity):
     if not PRODUCTION_AVAILABLE:
         raise ValueError('ACCESS_AND_DEPLOYMENT_APPROVAL_PENDING')
     origin = identity['public_origin']
-    check_self_links(dist, origin)
+    check_self_links(dist, origin, reader_path=READER_PATH)
     with tempfile.TemporaryDirectory(prefix='rss-wrangler-') as temp:
         temp = Path(temp)
         cfg = json.loads((ROOT/'worker/wrangler.jsonc').read_text(encoding='utf-8'))
@@ -184,13 +184,17 @@ def run_cycle(mode, *, reader, data, reader_revision, generator_revision,
                 'generator_revision': generator_revision}
     if target:
         identity.update(target)
+        identity['reader_path'] = READER_PATH
     path = data/'state'/('publication.json' if target else 'local-publication.json')
     previous = read_json(path, {})
     if previous.get('confirmed') is True and previous.get('transport') == transport and all(previous.get(k) == v for k, v in identity.items()):
         return {'status': 'UNCHANGED', 'identity': identity}
     with tempfile.TemporaryDirectory(prefix='rss-publish-') as td:
         dist = Path(td)/'dist'
-        stage(reader, data, dist, require_vendor=require_vendor)
+        distributed = stage(reader, data, dist, require_vendor=require_vendor,
+                            public_origin=target['public_origin'] if target else None)
+        if target:
+            identity['distribution_snapshot_id'] = distributed
         try:
             receipt = publisher(dist, identity)
         except Exception:
