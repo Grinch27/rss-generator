@@ -22,7 +22,7 @@ permissions:
 jobs:
   runner-image:
     name: ubuntu-latest - runner-image
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6' || github.event.before == '307028f656567a93b1afc777253d9be5a34aa4a4' || github.event.before == '1b9a6ae8a9fd90b3bcd249d80805d762758d0fd2'))) }}
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.before == '01fcfa378761f84aa0abb2fc6c3ff851361005c6' || github.event.before == '307028f656567a93b1afc777253d9be5a34aa4a4' || github.event.before == '69b740cff0f3064a91debcc6fd5cf7ad23ef936d'))) }}
     runs-on: ubuntu-latest
     outputs:
       RUNNER_IMAGE: ${{ steps.resolve-runner-image.outputs.RUNNER_IMAGE }}
@@ -118,8 +118,8 @@ jobs:
         run: python3 tests/synthetic_deploy.py --reader reader-source --data data-source --deploy
 
   access-anonymous:
-    # R6-C3-A: only fixed synthetic assets; no credentials, no redirect following.
-    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '1b9a6ae8a9fd90b3bcd249d80805d762758d0fd2' }}
+    # R6-C3-B1: default client control and descriptive client; no credentials or redirects.
+    if: ${{ github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '69b740cff0f3064a91debcc6fd5cf7ad23ef936d' }}
     needs: runner-image
     runs-on: ${{ needs.runner-image.outputs.RUNNER_IMAGE }}
     timeout-minutes: 5
@@ -154,36 +154,52 @@ jobs:
               '/reader/feeds/rss/985541ca563f122a600ebbe58efc0b202b1c6b5d5d486ba1ab55a8c412ec391e.xml',
           )
           opener = build_opener(NoRedirect())
+
+          def probe(path, method, user_agent=None):
+              headers = {} if user_agent is None else {'User-Agent': user_agent}
+              label = 'default' if user_agent is None else 'descriptive'
+              try:
+                  response = opener.open(
+                      Request(origin + path, method=method, headers=headers), timeout=10)
+              except HTTPError as exc:
+                  response = exc
+              except (URLError, TimeoutError, OSError) as exc:
+                  print(json.dumps({'method': method, 'path': path, 'client': label,
+                                    'result': 'INCONCLUSIVE', 'error_type': type(exc).__name__}),
+                        flush=True)
+                  raise SystemExit(1) from None
+              with response:
+                  status = response.getcode()
+                  location = urlsplit(response.headers.get('Location', ''))
+                  access_login = (
+                      status in (302, 303, 307, 308)
+                      and location.scheme == 'https'
+                      and location.netloc == login_host
+                      and (location.path == '/cdn-cgi/access/login'
+                           or location.path.startswith('/cdn-cgi/access/login/'))
+                  )
+                  result = 'PASS' if access_login else (
+                      'UNEXPECTED_2XX' if 200 <= status < 300 else 'INCONCLUSIVE')
+                  diagnostics = {
+                      name: response.headers.get(name)
+                      for name in ('cf-error-type', 'cf-error-origin', 'cf-mitigated',
+                                   'cf-ray', 'Content-Type')
+                  }
+                  # Never log response bodies, login query parameters or cookies.
+                  print(json.dumps({'method': method, 'path': path, 'client': label,
+                                    'status': status, 'access_login': access_login,
+                                    'result': result, 'diagnostics': diagnostics}), flush=True)
+                  return result
+
+          # One original-client control; do not continue if it gets a successful response.
+          if probe('/reader/', 'GET') == 'UNEXPECTED_2XX':
+              raise SystemExit(1)
           passed = 0
           for path in paths:
               for method in ('GET', 'HEAD'):
-                  try:
-                      response = opener.open(Request(origin + path, method=method), timeout=10)
-                  except HTTPError as exc:
-                      response = exc
-                  except (URLError, TimeoutError, OSError) as exc:
-                      print(json.dumps({'method': method, 'path': path,
-                                        'result': 'INCONCLUSIVE', 'error_type': type(exc).__name__}),
-                            flush=True)
-                      raise SystemExit(1) from None
-                  with response:
-                      status = response.getcode()
-                      location = urlsplit(response.headers.get('Location', ''))
-                      access_login = (
-                          status in (302, 303, 307, 308)
-                          and location.scheme == 'https'
-                          and location.netloc == login_host
-                          and (location.path == '/cdn-cgi/access/login'
-                               or location.path.startswith('/cdn-cgi/access/login/'))
-                      )
-                      result = 'PASS' if access_login else (
-                          'UNEXPECTED_2XX' if 200 <= status < 300 else 'INCONCLUSIVE')
-                      # Never log response bodies, login query parameters or cookies.
-                      print(json.dumps({'method': method, 'path': path, 'status': status,
-                                        'access_login': access_login, 'result': result}), flush=True)
-                      if not access_login:
-                          raise SystemExit(1)
-                      passed += 1
+                  if probe(path, method, 'rss-generator-access-acceptance/1.0') != 'PASS':
+                      raise SystemExit(1)
+                  passed += 1
           print(json.dumps({'r6c3': 'PASS', 'passed': passed, 'expected': 2 * len(paths)}),
                 flush=True)
           PY
