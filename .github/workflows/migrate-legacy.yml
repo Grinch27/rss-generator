@@ -1,0 +1,150 @@
+# R7-B3-B local candidate; never activate without separate migration authorization.
+# WRITEONLY is used for both private repositories. Only rss-data receives a push.
+# PAT access is unverified. Publication of each feed requires separate approval.
+# No private content in logs/artifacts; only the pinned source and four allowed Data paths.
+name: Migrate legacy RSS once
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rss-production
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: ${{ false && github.repository == 'Grinch27/rss-generator' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    env:
+      LEGACY_REVISION: e6e5fd1312794019768077e2ebd198c5aae12f60
+      DATA_BASELINE: '06283ae95baf6c0a24d9fb57987f58e0824bb648'
+    steps:
+      - uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - name: Prepare two feeds from pinned legacy data
+        shell: bash
+        env:
+          WRITEONLY: ${{ secrets.WRITEONLY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MIGRATION_ROOT="$RUNNER_TEMP/rss-legacy-migration"
+          if [[ -z "$WRITEONLY" ]]; then
+            echo 'WRITEONLY is not configured.' >&2
+            exit 1
+          fi
+          set +e
+          (
+            set -euo pipefail
+            mkdir "$MIGRATION_ROOT"
+            git init -q "$MIGRATION_ROOT/legacy"
+            git -C "$MIGRATION_ROOT/legacy" remote add origin https://github.com/Grinch27/cloudflare-RSSHUB_reader.git
+            GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$WRITEONLY" | base64 -w0)" \
+              git -C "$MIGRATION_ROOT/legacy" fetch --quiet --depth=1 origin "$LEGACY_REVISION"
+            unset WRITEONLY
+            git -C "$MIGRATION_ROOT/legacy" checkout --quiet --detach FETCH_HEAD
+            [[ "$(git -C "$MIGRATION_ROOT/legacy" rev-parse HEAD)" == "$LEGACY_REVISION" ]]
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          from migrate_legacy import migrate
+
+          root = Path(os.environ['MIGRATION_ROOT'])
+          source = root / 'legacy'
+          registry = source / 'subscriptions'
+          paths = sorted(registry.glob('*/*.json'))
+          ids = [path.stem for path in paths]
+          if (registry.is_symlink() or len(ids) != 2 or len(set(ids)) != 2
+                  or any(not re.fullmatch('[a-f0-9]{64}', identifier)
+                         or path.parent.name != identifier[:2]
+                         or path.is_symlink() or path.parent.is_symlink()
+                         for path, identifier in zip(paths, ids))):
+              raise ValueError('UNEXPECTED_LEGACY_REGISTRY')
+          if migrate(source, root / 'prepared', ids)['feeds'] != 2:
+              raise ValueError('UNEXPECTED_FEED_COUNT')
+          PY
+          ) >/dev/null 2>&1
+          status=$?
+          set -e
+          if [[ "$status" != 0 ]]; then
+            echo 'Legacy preparation failed; no Data write attempted.' >&2
+            exit 1
+          fi
+          echo 'Two feeds prepared; no deployment performed.'
+      - name: Persist only approved migration paths
+        shell: bash
+        env:
+          WRITEONLY: ${{ secrets.WRITEONLY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MIGRATION_ROOT="$RUNNER_TEMP/rss-legacy-migration"
+          if [[ -z "$WRITEONLY" ]]; then
+            echo 'WRITEONLY is not configured.' >&2
+            exit 1
+          fi
+          set +e
+          (
+            set -euo pipefail
+            data="$MIGRATION_ROOT/data"
+            git init -q "$data"
+            git -C "$data" remote add origin https://github.com/Grinch27/rss-data.git
+            auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$WRITEONLY" | base64 -w0)"
+            unset WRITEONLY
+            GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$auth" \
+              git -C "$data" fetch --quiet --depth=1 origin refs/heads/main
+            git -C "$data" checkout --quiet --detach FETCH_HEAD
+            [[ "$(git -C "$data" rev-parse HEAD)" == "$DATA_BASELINE" ]]
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+
+          root = Path(os.environ['MIGRATION_ROOT'])
+          prepared, data = root / 'prepared', root / 'data'
+          required = {'subscriptions.json', 'index.json', 'state/refresh.json'}
+          files = {path.relative_to(prepared).as_posix() for path in prepared.rglob('*')
+                   if path.is_file()}
+          feeds = files - required
+          if (not required <= files or len(feeds) != 2
+                  or any(not re.fullmatch(r'feeds/(rss|atom)/[a-f0-9]{64}\.xml', path)
+                         for path in feeds)
+                  or any(path.is_symlink() for path in prepared.rglob('*'))):
+              raise ValueError('UNEXPECTED_MIGRATION_OUTPUT')
+          if (data / 'feeds').exists() or (data / 'feeds').is_symlink():
+              raise ValueError('FEEDS_ALREADY_EXIST')
+          for relative in sorted(files):
+              target = data / relative
+              if any(path.is_symlink() for path in (target, *target.parents)
+                     if path != data and path.is_relative_to(data)):
+                  raise ValueError('SYMLINK_TARGET')
+          for relative in sorted(files):
+              target = data / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(prepared / relative, target)
+          PY
+            git -C "$data" add -- subscriptions.json index.json feeds/ state/refresh.json
+            # Update source_id before activation if authorized in a different conversation.
+            git -C "$data" -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -qm '[gpt-chat 6b22ad12-a728-83e9-b446-4cbb93bba8bd] Import two legacy RSS baselines'
+            GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$auth" \
+              git -C "$data" push --quiet origin HEAD:refs/heads/main
+          ) >/dev/null 2>&1
+          status=$?
+          set -e
+          if [[ "$status" != 0 ]]; then
+            echo 'Data persistence failed or unconfirmed; inspect privately before retry.' >&2
+            exit 1
+          fi
+          echo 'Migration persisted to private Data; no deployment performed.'
+      - name: Remove private working directories
+        if: ${{ always() }}
+        shell: bash
+        run: rm -rf -- "${RUNNER_TEMP:?}/rss-legacy-migration"
